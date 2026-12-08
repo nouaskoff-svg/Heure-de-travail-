@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png"><meta name="theme-color" content="#0b6e75">
+<title>Mes heures de travail</title>
+<style>
+/* une colonne : mois, totaux, saisie, historique, paie */
+:root{--bg:#eef2f4;--card:#fff;--fg:#14232b;--mute:#566a74;--line:#d3dde2;--acc:#0b6e75;--on:#fff;--bad:#b3362b;--good:#20713f}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f171b;--card:#18242a;--fg:#e6eef1;--mute:#98acb5;--line:#2c3d45;--acc:#4cc3c9;--on:#06272a;--bad:#ff8d80;--good:#72d394;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f171b;--card:#18242a;--fg:#e6eef1;--mute:#98acb5;--line:#2c3d45;--acc:#4cc3c9;--on:#06272a;--bad:#ff8d80;--good:#72d394;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,sans-serif;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:560px;margin:0 auto;padding-block:16px 32px;display:grid;gap:14px}
+h1{font-size:1.3rem;margin:0}h2{font-size:1rem;margin:0 0 10px}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
+input,button,select{font:inherit;color:inherit;border:1px solid var(--line);background:var(--card);border-radius:8px;padding:9px 10px;min-width:0;box-sizing:border-box}
+button{cursor:pointer}.pri{background:var(--acc);color:var(--on);border-color:var(--acc);font-weight:600}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+label{display:grid;gap:3px;font-size:.85rem;color:var(--mute)}label input{color:var(--fg);width:100%}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.nav{display:flex;gap:8px}.nav input{flex:1}
+.big{font-size:2.1rem;font-weight:700;font-variant-numeric:tabular-nums}
+.row{display:flex;justify-content:space-between;gap:10px;padding:6px 0;font-variant-numeric:tabular-nums}
+.net{border-top:2px solid var(--fg);font-weight:700;font-size:1.15rem}
+.item{border-top:1px solid var(--line);padding:8px 0;display:flex;gap:8px;align-items:center;font-variant-numeric:tabular-nums}
+.item div{flex:1;min-width:0}small,.mute{color:var(--mute)}
+.ded{display:grid;grid-template-columns:1fr 90px 70px 40px;gap:6px;margin-bottom:6px}
+.bad{color:var(--bad)}.good{color:var(--good)}
+</style>
+<style>body{margin:0}[hidden]{display:none!important}</style></head><body>
+<main>
+<h1>Mes heures de travail</h1>
+<small id="status">Chargement…</small>
+<div class="nav"><button id="prev" aria-label="Mois précédent">‹</button><input type="month" id="month" aria-label="Mois"><button id="next" aria-label="Mois suivant">›</button></div>
+<section><div class="mute">Total du mois</div><div class="big" id="total"></div><div class="row"><span>Salaire net estimé</span><strong id="netTop"></strong></div></section>
+<section><h2 id="formTitle">Ajouter une journée</h2>
+<form id="form" class="two">
+<label>Date<input type="date" id="date" required></label>
+<label>Pause (minutes)<input type="number" id="pause" min="0" value="0" inputmode="numeric"></label>
+<label>Heure de début<input type="time" id="start" required></label>
+<label>Heure de fin<input type="time" id="end" required></label>
+<button class="pri" id="save">Enregistrer</button><button type="button" id="cancel">Effacer</button>
+</form><div id="msg" role="status"></div></section>
+<section><h2>Historique</h2><div id="list"></div><p><button id="csv" hidden>Exporter ce mois (CSV)</button></p></section>
+<section><h2>Salaire</h2>
+<label>Tarif horaire (Ar)<input type="number" id="rate" min="0" step="any" inputmode="decimal"></label>
+<h2 style="margin-top:14px">Retenues du mois</h2><div id="deds"></div><button id="addDed">Ajouter une retenue</button>
+<div style="margin-top:12px"><div class="row"><span>Salaire brut</span><span id="gross"></span></div><div class="row"><span>Total des retenues</span><span id="dedTot"></span></div><div class="row net"><span>Salaire net</span><span id="net"></span></div></div></section>
+<section><h2>Comparer avec le bulletin de paie</h2>
+<div class="two"><label>Heures sur le bulletin<input type="number" id="bh" min="0" inputmode="numeric"></label><label>et minutes<input type="number" id="bm" min="0" max="59" inputmode="numeric"></label></div>
+<label style="margin-top:10px">Net à payer sur le bulletin (Ar)<input type="number" id="bn" step="any" inputmode="decimal"></label>
+<div id="cmp" style="margin-top:10px"></div></section>
+<section><h2>Sauvegarde</h2><p><button id="backup">Sauvegarder mes données</button></p><label>Restaurer une sauvegarde<input type="file" id="restore" accept=".json,application/json"></label><div id="bmsg" role="status"></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id), pad=n=>String(n).padStart(2,'0');
+const now=new Date(), today=`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}`;
+let month=today.slice(0,7), months={}, col=null, editing=null, armed=null, dl=null, ready=false;
+const blank=()=>({entries:[],rate:'',deds:[],bh:'',bm:'',bn:''});
+function get(m){if(!months[m]){const p=Object.keys(months).filter(k=>k<m).sort().pop();months[m]=blank();if(p){months[m].rate=months[p].rate;months[m].deds=months[p].deds.map(d=>({...d}))}}return months[m]}
+const mins=e=>{const t=s=>+s.slice(0,2)*60+ +s.slice(3);let d=t(e.end)-t(e.start);if(d<=0)d+=1440;return d-e.pause};
+const hm=m=>`${Math.floor(m/60)} h ${pad(m%60)} min`;
+const ar=n=>Math.round(n).toLocaleString('fr-FR')+' Ar';
+function calc(){const d=get(month),t=d.entries.reduce((a,e)=>a+mins(e),0),g=t/60*(+d.rate||0),r=d.deds.reduce((a,x)=>a+(x.type==='%'?g*(+x.val||0)/100:+x.val||0),0);return{d,t,g,r,n:g-r}}
+let chain=Promise.resolve();
+function persist(m){const copy=JSON.parse(JSON.stringify(months[m]));
+ if(col){chain=chain.then(()=>col.doc(m).set(copy)).then(()=>$('status').textContent='Enregistré dans votre compte.').catch(()=>$('status').textContent="Échec de l'enregistrement. Vérifiez la connexion puis modifiez à nouveau.")}
+ else try{localStorage.setItem('heures',JSON.stringify(months))}catch(e){$('status').textContent="Impossible d'enregistrer sur cet appareil."}}
+function el(tag,text,cls){const x=document.createElement(tag);if(text!=null)x.textContent=text;if(cls)x.className=cls;return x}
+function totals(){const c=calc(),d=c.d;$('total').textContent=hm(c.t);$('gross').textContent=ar(c.g);$('dedTot').textContent=ar(c.r);$('net').textContent=$('netTop').textContent=ar(c.n);
+ const box=$('cmp');box.textContent='';
+ const line=(label,diff,fmt)=>box.append(el('div',diff===0?`${label} : identique.`:`${label} : le bulletin indique ${fmt(Math.abs(diff))} de ${diff<0?'moins':'plus'} que votre relevé.`,diff<0?'bad':'good'));
+ if(d.bh!==''||d.bm!=='')line('Heures',(+d.bh||0)*60+(+d.bm||0)-c.t,hm);
+ if(d.bn!=='')line('Net',Math.round(+d.bn)-Math.round(c.n),ar);
+ if(!box.children.length)box.append(el('small','Saisissez les chiffres du bulletin pour voir l\'écart.'))}
+function list(){const d=get(month),box=$('list');box.textContent='';
+ if(!d.entries.length)box.append(el('small','Aucune journée enregistrée pour ce mois.'));
+ [...d.entries].sort((a,b)=>(b.date+b.start).localeCompare(a.date+a.start)).forEach(e=>{const row=el('div',null,'item'),info=el('div');
+  info.append(el('strong',new Date(e.date+'T12:00').toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'})),el('br'),el('small',`${e.start} à ${e.end}${e.pause?`, pause ${e.pause} min`:''}`));
+  const ed=el('button','Modifier'),rm=el('button',armed===e.id?'Confirmer ?':'✕',armed===e.id?'bad':'');rm.setAttribute('aria-label','Supprimer');
+  ed.onclick=()=>{editing={id:e.id,m:month};for(const k of['date','start','end','pause'])$(k).value=e[k];$('formTitle').textContent='Modifier la journée';$('form').scrollIntoView()};
+  rm.onclick=()=>{if(armed!==e.id){armed=e.id;list();return}d.entries=d.entries.filter(x=>x.id!==e.id);if(editing&&editing.id===e.id)reset();persist(month);list();totals()};
+  row.append(info,el('span',hm(mins(e))),ed,rm);box.append(row)})}
+function deds(){const d=get(month),box=$('deds');box.textContent='';
+ d.deds.forEach((x,i)=>{const r=el('div',null,'ded'),n=el('input'),v=el('input'),s=el('select'),b=el('button','✕');
+  n.placeholder='Nom';n.value=x.name;v.type='number';v.step='any';v.value=x.val;v.placeholder='0';n.setAttribute('aria-label','Nom de la retenue');v.setAttribute('aria-label','Valeur');
+  for(const o of['Ar','%'])s.append(el('option',o));s.value=x.type;b.type='button';b.setAttribute('aria-label','Supprimer la retenue');
+  n.oninput=()=>x.name=n.value;v.oninput=()=>{x.val=v.value;totals()};s.onchange=()=>{x.type=s.value;totals();persist(month)};
+  n.onchange=v.onchange=()=>persist(month);b.onclick=()=>{d.deds.splice(i,1);persist(month);deds();totals()};
+  r.append(n,v,s,b);box.append(r)})}
+function render(){const d=get(month);$('month').value=month;for(const k of['rate','bh','bm','bn'])$(k).value=d[k];list();deds();totals()}
+function reset(){editing=null;$('form').reset();$('date').value=month===today.slice(0,7)?today:month+'-01';$('formTitle').textContent='Ajouter une journée'}
+function go(m){if(!m)return;month=m;armed=null;reset();render()}
+const shift=n=>{const[y,m]=month.split('-').map(Number),x=new Date(y,m-1+n,1);go(`${x.getFullYear()}-${pad(x.getMonth()+1)}`)};
+$('prev').onclick=()=>shift(-1);$('next').onclick=()=>shift(1);$('month').onchange=e=>go(e.target.value);
+$('cancel').onclick=()=>{reset();$('msg').textContent=''};
+$('form').onsubmit=ev=>{ev.preventDefault();if(!ready)return;
+ const e={id:editing?editing.id:Date.now().toString(36),date:$('date').value,start:$('start').value,end:$('end').value,pause:Math.max(0,+$('pause').value||0)};
+ if(e.start===e.end||mins(e)<=0){$('msg').textContent='Vérifiez les heures et la pause : la durée doit être positive.';$('msg').className='bad';return}
+ const m=e.date.slice(0,7);
+ if(editing&&editing.m!==m){const o=get(editing.m);o.entries=o.entries.filter(x=>x.id!==e.id);persist(editing.m)}
+ const d=get(m);d.entries=d.entries.filter(x=>x.id!==e.id).concat(e);persist(m);go(m);
+ $('msg').textContent='Journée ajoutée : '+hm(mins(e));$('msg').className='good'};
+for(const k of['rate','bh','bm','bn']){$(k).oninput=()=>{get(month)[k]=$(k).value;totals()};$(k).onchange=()=>persist(month)}
+$('addDed').onclick=()=>{get(month).deds.push({name:'',val:'',type:'Ar'});deds()};
+$('csv').onclick=()=>{const c=calc(),rows=[['Date','Début','Fin','Pause (min)','Durée'],...[...c.d.entries].sort((a,b)=>a.date.localeCompare(b.date)).map(e=>[e.date,e.start,e.end,e.pause,hm(mins(e))]),['Total','','','',hm(c.t)],['Net estimé (Ar)','','','',Math.round(c.n)]];
+ dl.save({filename:`heures-${month}.csv`,data:'﻿'+rows.map(r=>r.join(';')).join('\n')}).catch(()=>{})};
+function start(){ready=true;$('save').disabled=false;render()}
+$('save').disabled=true;reset();
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+dl={save:async f=>download(f.filename,f.data,'text/csv')};$('csv').hidden=false;
+$('backup').onclick=()=>download('sauvegarde-heures-'+today+'.json',JSON.stringify(months),'application/json');
+$('restore').onchange=async e=>{const f=e.target.files[0];if(!f)return;
+ try{const x=JSON.parse(await f.text());if(!Object.entries(x).every(([k,v])=>/^\d{4}-\d{2}$/.test(k)&&Array.isArray(v.entries)&&Array.isArray(v.deds)))throw 0;
+  Object.assign(months,x);persist(month);go(month);$('bmsg').textContent='Sauvegarde restaurée.'}
+ catch(err){$('bmsg').textContent="Ce fichier n'est pas une sauvegarde valide."}e.target.value=''};
+try{months=JSON.parse(localStorage.getItem('heures'))||{}}catch(e){}
+$('status').textContent='Données enregistrées sur ce téléphone.';
+start();
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script>
+</body></html>
