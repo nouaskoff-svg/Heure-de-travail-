@@ -24,11 +24,20 @@ label{display:grid;gap:3px;font-size:.85rem;color:var(--mute)}label input{color:
 .item div{flex:1;min-width:0}small,.mute{color:var(--mute)}
 .ded{display:grid;grid-template-columns:1fr 90px 70px 40px;gap:6px;margin-bottom:6px}
 .bad{color:var(--bad)}.good{color:var(--good)}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px}.tabs [aria-pressed="true"]{background:var(--acc);color:var(--on);border-color:var(--acc);font-weight:600}
+.item{padding:5px 0}.item button{padding:6px 9px;font-size:.85rem}.item span{white-space:nowrap}
+.wnav{display:grid;grid-template-columns:44px 1fr 44px;gap:8px;align-items:center;text-align:center}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin-top:8px}
+th,td{padding:9px 2px;border-bottom:1px solid var(--line);text-align:left;font-size:.92rem}th{font-size:.75rem;color:var(--mute)}td:last-child,th:last-child{text-align:right;white-space:nowrap}
 </style>
 <style>body{margin:0}[hidden]{display:none!important}</style></head><body>
 <main>
 <h1>Mes heures de travail</h1>
 <small id="status">Chargement…</small>
+<div class="tabs"><button type="button" id="tabM" aria-pressed="true">Saisie et mois</button><button type="button" id="tabW" aria-pressed="false">Semaine</button></div>
+<section id="week" hidden><div class="wnav"><button type="button" id="wprev" aria-label="Semaine précédente">‹</button><strong id="wtitle"></strong><button type="button" id="wnext" aria-label="Semaine suivante">›</button></div>
+<table><thead><tr><th>Jour</th><th>Horaires</th><th>Pause</th><th>Durée</th></tr></thead><tbody id="wbody"></tbody></table>
+<div class="row net"><span>Total semaine</span><span id="wtotal"></span></div><div class="row"><span id="wdays"></span><span id="wgross"></span></div></section>
 <div class="nav"><button id="prev" aria-label="Mois précédent">‹</button><input type="month" id="month" aria-label="Mois"><button id="next" aria-label="Mois suivant">›</button></div>
 <section><div class="mute">Total du mois</div><div class="big" id="total"></div><div class="row"><span>Salaire net estimé</span><strong id="netTop"></strong></div></section>
 <section><h2 id="formTitle">Ajouter une journée</h2>
@@ -74,11 +83,11 @@ function totals(){const c=calc(),d=c.d;$('total').textContent=hm(c.t);$('gross')
 function list(){const d=get(month),box=$('list');box.textContent='';
  if(!d.entries.length)box.append(el('small','Aucune journée enregistrée pour ce mois.'));
  [...d.entries].sort((a,b)=>(b.date+b.start).localeCompare(a.date+a.start)).forEach(e=>{const row=el('div',null,'item'),info=el('div');
-  info.append(el('strong',new Date(e.date+'T12:00').toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'})),el('br'),el('small',`${e.start} à ${e.end}${e.pause?`, pause ${e.pause} min`:''}`));
-  const ed=el('button','Modifier'),rm=el('button',armed===e.id?'Confirmer ?':'✕',armed===e.id?'bad':'');rm.setAttribute('aria-label','Supprimer');
+  info.append(el('strong',new Date(e.date+'T12:00').toLocaleDateString('fr-FR',{weekday:'short',day:'numeric'})),el('br'),el('small',`${e.start}-${e.end}`));
+  const ed=el('button','✎'),rm=el('button',armed===e.id?'Confirmer ?':'✕',armed===e.id?'bad':'');rm.setAttribute('aria-label','Supprimer');
   ed.onclick=()=>{editing={id:e.id,m:month};for(const k of['date','start','end','pause'])$(k).value=e[k];$('formTitle').textContent='Modifier la journée';$('form').scrollIntoView()};
   rm.onclick=()=>{if(armed!==e.id){armed=e.id;list();return}d.entries=d.entries.filter(x=>x.id!==e.id);if(editing&&editing.id===e.id)reset();persist(month);list();totals()};
-  row.append(info,el('span',hm(mins(e))),ed,rm);box.append(row)})}
+  ed.setAttribute('aria-label','Modifier');row.append(info,el('span',hm(mins(e))),ed,rm);box.append(row)})}
 function deds(){const d=get(month),box=$('deds');box.textContent='';
  d.deds.forEach((x,i)=>{const r=el('div',null,'ded'),n=el('input'),v=el('input'),s=el('select'),b=el('button','✕');
   n.placeholder='Nom';n.value=x.name;v.type='number';v.step='any';v.value=x.val;v.placeholder='0';n.setAttribute('aria-label','Nom de la retenue');v.setAttribute('aria-label','Valeur');
@@ -103,6 +112,22 @@ for(const k of['rate','bh','bm','bn']){$(k).oninput=()=>{get(month)[k]=$(k).valu
 $('addDed').onclick=()=>{get(month).deds.push({name:'',val:'',type:'Ar'});deds()};
 $('csv').onclick=()=>{const c=calc(),rows=[['Date','Début','Fin','Pause (min)','Durée'],...[...c.d.entries].sort((a,b)=>a.date.localeCompare(b.date)).map(e=>[e.date,e.start,e.end,e.pause,hm(mins(e))]),['Total','','','',hm(c.t)],['Net estimé (Ar)','','','',Math.round(c.n)]];
  dl.save({filename:`heures-${month}.csv`,data:'﻿'+rows.map(r=>r.join(';')).join('\n')}).catch(()=>{})};
+const iso=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+let monday=new Date(today+'T12:00');monday.setDate(monday.getDate()-(monday.getDay()+6)%7);
+function week(){const body=$('wbody');body.textContent='';let total=0,gross=0,days=0,last;
+ for(let i=0;i<7;i++){const d=new Date(monday);d.setDate(d.getDate()+i);last=d;const k=iso(d),m=months[k.slice(0,7)];
+  const es=(m?m.entries:[]).filter(e=>e.date===k).sort((a,b)=>a.start.localeCompare(b.start)),t=es.reduce((a,e)=>a+mins(e),0);
+  total+=t;if(es.length){days++;gross+=t/60*(+m.rate||0)}
+  const tr=el('tr');tr.append(el('td',d.toLocaleDateString('fr-FR',{weekday:'short',day:'numeric'})));
+  const h=el('td');es.forEach(e=>h.append(el('div',`${e.start}-${e.end}`)));if(!es.length)h.textContent='-';
+  tr.append(h,el('td',es.length?es.reduce((a,e)=>a+e.pause,0)+' min':'-'),el('td',es.length?hm(t):'-'));body.append(tr)}
+ const f=d=>d.toLocaleDateString('fr-FR',{day:'numeric',month:'short'});
+ $('wtitle').textContent=`${f(monday)} au ${f(last)}`;$('wtotal').textContent=hm(total);$('wdays').textContent=`${days} jour(s) travaillé(s)`;$('wgross').textContent='Brut : '+ar(gross)}
+function tab(w){const main=document.querySelector('main');
+ [...main.children].forEach(c=>{if(c.tagName==='SECTION'||c.classList.contains('nav'))c.hidden=c.id==='week'?!w:w});
+ $('tabW').setAttribute('aria-pressed',w);$('tabM').setAttribute('aria-pressed',!w);if(w)week()}
+$('tabM').onclick=()=>tab(false);$('tabW').onclick=()=>tab(true);
+$('wprev').onclick=()=>{monday.setDate(monday.getDate()-7);week()};$('wnext').onclick=()=>{monday.setDate(monday.getDate()+7);week()};
 function start(){ready=true;$('save').disabled=false;render()}
 $('save').disabled=true;reset();
 function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
