@@ -30,9 +30,18 @@ label{display:grid;gap:3px;font-size:.85rem;color:var(--mute)}label input{color:
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin-top:8px}
 th,td{padding:9px 2px;border-bottom:1px solid var(--line);text-align:left;font-size:.92rem}th{font-size:.75rem;color:var(--mute)}td:last-child,th:last-child{text-align:right;white-space:nowrap}
 </style>
-<style>body{margin:0}[hidden]{display:none!important}</style></head><body>
+<style>body{margin:0}[hidden]{display:none!important}</style><style>
+.top{display:flex;gap:10px;align-items:center}
+.panel{position:fixed;inset:0;background:var(--bg);overflow:auto;z-index:20;padding:16px}
+.panel>div{max-width:560px;margin:0 auto;display:grid;gap:12px}
+.sw{display:flex;gap:10px;flex-wrap:wrap}.sw button{width:42px;height:42px;border-radius:50%;padding:0}.sw [aria-pressed="true"]{outline:3px solid var(--fg);outline-offset:2px}
+.seg{display:flex;gap:6px;margin-bottom:10px}.seg button{flex:1}.seg [aria-pressed="true"],.stars [aria-pressed="true"]{background:var(--acc);color:var(--on)}
+.stars{display:flex;gap:6px}
+#lock{z-index:30;text-align:center}#lock input,#menu input{width:100%}
+</style>
+</head><body>
 <main>
-<h1>Mes heures de travail</h1>
+<div class="top"><button type="button" id="menuBtn" aria-label="Menu">☰</button><h1>Mes heures de travail</h1></div>
 <small id="status">Chargement…</small>
 <div class="tabs"><button type="button" id="tabM" aria-pressed="true">Saisie et mois</button><button type="button" id="tabW" aria-pressed="false">Semaine</button></div>
 <section id="week" hidden><div class="wnav"><button type="button" id="wprev" aria-label="Semaine précédente">‹</button><strong id="wtitle"></strong><button type="button" id="wnext" aria-label="Semaine suivante">›</button></div>
@@ -59,6 +68,16 @@ th,td{padding:9px 2px;border-bottom:1px solid var(--line);text-align:left;font-s
 <div id="cmp" style="margin-top:10px"></div></section>
 <section><h2>Sauvegarde</h2><p><button id="backup">Sauvegarder mes données</button></p><label>Restaurer une sauvegarde<input type="file" id="restore" accept=".json,application/json"></label><div id="bmsg" role="status"></div></section>
 </main>
+<div class="panel" id="menu" hidden><div>
+<div class="top"><button type="button" id="menuClose" aria-label="Fermer le menu">✕</button><h1>Menu</h1></div>
+<section><h2>Couleurs du thème</h2><div class="seg" id="modes"></div><div class="sw" id="colors"></div></section>
+<section><h2>Code de verrouillage</h2><label>Nouveau code (4 à 8 chiffres)<input type="password" id="pin1" inputmode="numeric" maxlength="8" autocomplete="off"></label><label>Répétez le code<input type="password" id="pin2" inputmode="numeric" maxlength="8" autocomplete="off"></label><p><button type="button" class="pri" id="pinSave">Activer le code</button> <button type="button" id="pinOff" hidden>Désactiver</button></p><div id="pinMsg" role="status"></div></section>
+<section><h2>Tarif horaire</h2><label>Tarif (Ar)<input type="number" id="mrate" min="0" step="any" inputmode="decimal"></label><p><button type="button" class="pri" id="rateSave">Appliquer</button></p><small id="rateMsg">S'applique au mois affiché et aux mois suivants.</small></section>
+<section><h2>Évaluer l'application</h2><div class="stars" id="stars"></div><p><small id="starMsg">Touchez une étoile.</small></p></section>
+<section><h2>Partager l'application</h2><button type="button" id="share">Partager le lien</button><div id="shareMsg" role="status" style="overflow-wrap:anywhere"></div></section>
+<section><h2>Éditeur</h2><div id="editor"></div></section>
+</div></div>
+<div class="panel" id="lock" hidden><div><h1>Application verrouillée</h1><form id="unlock"><label>Code<input type="password" id="pin" inputmode="numeric" maxlength="8" autocomplete="off"></label><p><button class="pri">Déverrouiller</button></p></form><div id="lockMsg" class="bad" role="status"></div><p><button type="button" id="forgot">Code oublié</button></p></div></div>
 <script>
 const $=id=>document.getElementById(id), pad=n=>String(n).padStart(2,'0');
 const now=new Date(), today=`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}`;
@@ -128,6 +147,32 @@ function tab(w){const main=document.querySelector('main');
  $('tabW').setAttribute('aria-pressed',w);$('tabM').setAttribute('aria-pressed',!w);if(w)week()}
 $('tabM').onclick=()=>tab(false);$('tabW').onclick=()=>tab(true);
 $('wprev').onclick=()=>{monday.setDate(monday.getDate()-7);week()};$('wnext').onclick=()=>{monday.setDate(monday.getDate()+7);week()};
+const EDITEUR='nouaskoff';
+let cfg={mode:'auto',color:'',pin:'',stars:0};try{Object.assign(cfg,JSON.parse(localStorage.getItem('reglages'))||{})}catch(e){}
+const saveCfg=()=>{try{localStorage.setItem('reglages',JSON.stringify(cfg))}catch(e){}};
+const COLORS=[['','Par défaut'],['#1d5fd1','Bleu'],['#2e7d32','Vert'],['#7b3fb5','Violet'],['#c2255c','Rose'],['#b45309','Orange']];
+function theme(){const r=document.documentElement;if(cfg.mode==='auto')delete r.dataset.theme;else r.dataset.theme=cfg.mode;
+ if(cfg.color){r.style.setProperty('--acc',cfg.color);r.style.setProperty('--on','#fff')}else{r.style.removeProperty('--acc');r.style.removeProperty('--on')}
+ $('modes').textContent='';for(const[v,n]of[['auto','Auto'],['light','Clair'],['dark','Sombre']]){const b=el('button',n);b.type='button';b.setAttribute('aria-pressed',cfg.mode===v);b.onclick=()=>{cfg.mode=v;saveCfg();theme()};$('modes').append(b)}
+ $('colors').textContent='';for(const[v,n]of COLORS){const b=el('button');b.type='button';b.style.background=v||'#0b6e75';b.setAttribute('aria-label',n);b.setAttribute('aria-pressed',cfg.color===v);b.onclick=()=>{cfg.color=v;saveCfg();theme()};$('colors').append(b)}}
+const hash=async t=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('heures:'+t)))].map(x=>x.toString(16).padStart(2,'0')).join('');
+function pinState(){$('pinOff').hidden=!cfg.pin;$('pinSave').textContent=cfg.pin?'Changer le code':'Activer le code'}
+$('pinSave').onclick=async()=>{const a=$('pin1').value;if(!/^\d{4,8}$/.test(a)||a!==$('pin2').value){$('pinMsg').textContent='Saisissez deux fois le même code de 4 à 8 chiffres.';return}
+ cfg.pin=await hash(a);saveCfg();$('pin1').value=$('pin2').value='';$('pinMsg').textContent='Code activé.';pinState()};
+$('pinOff').onclick=()=>{cfg.pin='';saveCfg();$('pinMsg').textContent='Code désactivé.';pinState()};
+function lock(){if(!cfg.pin)return;$('menu').hidden=true;$('lock').hidden=false;document.querySelector('main').hidden=true;$('pin').value='';$('lockMsg').textContent=''}
+function unlock(){$('lock').hidden=true;document.querySelector('main').hidden=false}
+$('unlock').onsubmit=async e=>{e.preventDefault();if(await hash($('pin').value)===cfg.pin)unlock();else{$('lockMsg').textContent='Code incorrect.';$('pin').value=''}};
+let wipe=false;$('forgot').onclick=()=>{if(!wipe){wipe=true;$('forgot').textContent='Confirmer : effacer toutes les heures et le code';return}localStorage.removeItem('heures');localStorage.removeItem('reglages');location.reload()};
+let away=0;document.addEventListener('visibilitychange',()=>{if(document.hidden)away=Date.now();else if(away&&Date.now()-away>60000)lock()});
+$('menuBtn').onclick=()=>{$('mrate').value=get(month).rate;pinState();$('menu').hidden=false};
+$('menuClose').onclick=()=>$('menu').hidden=true;
+$('rateSave').onclick=()=>{const v=$('mrate').value;get(month);Object.keys(months).filter(k=>k>=month).forEach(k=>{months[k].rate=v;persist(k)});render();$('rateMsg').textContent='Tarif enregistré.'};
+function stars(){$('stars').textContent='';for(let i=1;i<=5;i++){const b=el('button',i<=cfg.stars?'★':'☆');b.type='button';b.setAttribute('aria-label',i+' sur 5');b.setAttribute('aria-pressed',i<=cfg.stars);b.onclick=()=>{cfg.stars=i;saveCfg();stars()};$('stars').append(b)}
+ if(cfg.stars)$('starMsg').textContent=`Votre note : ${cfg.stars}/5, gardée sur ce téléphone.`}
+$('share').onclick=async()=>{const url=location.href.split(/[?#]/)[0];
+ try{if(navigator.share)await navigator.share({title:'Mes heures de travail',url});else{await navigator.clipboard.writeText(url);$('shareMsg').textContent='Lien copié.'}}catch(e){if(e.name!=='AbortError')$('shareMsg').textContent=url}};
+$('editor').textContent=EDITEUR;theme();stars();lock();
 function start(){ready=true;$('save').disabled=false;render()}
 $('save').disabled=true;reset();
 function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
